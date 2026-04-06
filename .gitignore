@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build
+dist/
+*.tsbuildinfo
+
+# Test / coverage
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment (secrets)
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+
+# Editor (optional — remove if you commit shared IDE config)
+.idea/

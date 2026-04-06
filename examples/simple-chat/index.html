@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Physarum simple chat</title>
+    <style>
+      :root {
+        font-family: system-ui, sans-serif;
+        line-height: 1.4;
+        color: #e8e6e3;
+        background: #12141a;
+      }
+      body {
+        max-width: 48rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      h1 {
+        font-weight: 600;
+        font-size: 1.25rem;
+      }
+      .panel {
+        background: #1a1d26;
+        border: 1px solid #2a3040;
+        border-radius: 8px;
+        padding: 1rem 1.25rem;
+        margin-top: 1rem;
+      }
+      label {
+        display: block;
+        font-size: 0.85rem;
+        color: #9ca3af;
+        margin-bottom: 0.35rem;
+      }
+      input[type="text"] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.5rem 0.65rem;
+        border-radius: 6px;
+        border: 1px solid #3d4558;
+        background: #12141a;
+        color: inherit;
+        font-size: 1rem;
+      }
+      button {
+        margin-top: 0.75rem;
+        padding: 0.5rem 1rem;
+        border-radius: 6px;
+        border: none;
+        background: #3b82f6;
+        color: #fff;
+        font-size: 0.95rem;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #status {
+        font-size: 0.85rem;
+        color: #9ca3af;
+        margin-top: 0.75rem;
+      }
+      #activity-feed {
+        height: 14rem;
+        overflow-y: auto;
+        overflow-x: hidden;
+        margin: 0.5rem 0 0;
+        padding: 0.65rem 0.75rem;
+        background: #0d0f14;
+        border-radius: 6px;
+        border: 1px solid #2a3040;
+      }
+      .activity-entry {
+        margin-bottom: 0.65rem;
+      }
+      .activity-entry:last-child {
+        margin-bottom: 0;
+      }
+      .activity-line {
+        font-size: 0.85rem;
+        white-space: pre-wrap;
+        word-break: break-word;
+        color: #d1d5db;
+        line-height: 1.45;
+      }
+      .poll-chat-card {
+        background: linear-gradient(145deg, #1a2332 0%, #141a24 100%);
+        border: 1px solid #3d4f6f;
+        border-radius: 8px;
+        padding: 0.75rem 0.9rem;
+        font-size: 0.88rem;
+      }
+      .poll-chat-card--sent {
+        border-color: #3b4d3b;
+        background: linear-gradient(145deg, #1a2320 0%, #141a18 100%);
+      }
+      .poll-chat-card .poll-badge {
+        display: inline-block;
+        font-size: 0.65rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #93c5fd;
+        background: rgba(59, 130, 246, 0.15);
+        padding: 0.15rem 0.45rem;
+        border-radius: 4px;
+        margin-bottom: 0.4rem;
+      }
+      .poll-chat-card--sent .poll-badge {
+        color: #86efac;
+        background: rgba(34, 197, 94, 0.12);
+      }
+      .poll-chat-card .poll-from {
+        font-size: 0.78rem;
+        color: #9ca3af;
+        margin-bottom: 0.35rem;
+      }
+      .poll-chat-card .poll-from strong {
+        color: #e8e6e3;
+      }
+      .poll-chat-card .poll-question {
+        font-weight: 600;
+        color: #f3f4f6;
+        margin: 0 0 0.6rem;
+        line-height: 1.35;
+      }
+      .poll-chat-card .poll-options {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+      }
+      .poll-chat-card .poll-opt {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        cursor: pointer;
+        padding: 0.35rem 0.45rem;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        transition: background 0.12s, border-color 0.12s;
+      }
+      .poll-chat-card .poll-opt:hover {
+        background: rgba(255, 255, 255, 0.04);
+        border-color: #3d4558;
+      }
+      .poll-chat-card .poll-opt input {
+        margin: 0;
+        accent-color: #3b82f6;
+      }
+      .poll-chat-card .poll-submit {
+        margin-top: 0.65rem;
+        width: 100%;
+      }
+      .poll-chat-card .poll-done {
+        margin-top: 0.5rem;
+        font-size: 0.8rem;
+        color: #86efac;
+      }
+      .poll-chat-card.poll-disabled .poll-opt,
+      .poll-chat-card.poll-disabled .poll-submit {
+        opacity: 0.55;
+        pointer-events: none;
+      }
+      .poll-chat-card .poll-options-readonly {
+        margin: 0;
+        padding-left: 1.1rem;
+        color: #c4c9d4;
+        font-size: 0.82rem;
+      }
+      .sig-chat-card {
+        background: linear-gradient(145deg, #2a2318 0%, #1a1714 100%);
+        border: 1px solid #6b5a3a;
+        border-radius: 8px;
+        padding: 0.75rem 0.9rem;
+        font-size: 0.88rem;
+      }
+      .sig-chat-card .sig-badge {
+        display: inline-block;
+        font-size: 0.65rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #fcd34d;
+        background: rgba(245, 158, 11, 0.15);
+        padding: 0.15rem 0.45rem;
+        border-radius: 4px;
+        margin-bottom: 0.4rem;
+      }
+      .sig-chat-card .sig-from {
+        font-size: 0.78rem;
+        color: #9ca3af;
+        margin-bottom: 0.5rem;
+      }
+      .sig-chat-card .sig-from strong {
+        color: #e8e6e3;
+      }
+      .sig-chat-card .sig-prompt {
+        font-size: 0.78rem;
+        color: #d6d3d1;
+        margin: 0 0 0.5rem;
+      }
+      .sig-chat-card .sig-payload {
+        margin: 0 0 0.75rem;
+        padding: 0.5rem 0.6rem;
+        background: #0d0f14;
+        border-radius: 6px;
+        border: 1px solid #3d4558;
+        font-size: 0.8rem;
+        white-space: pre-wrap;
+        word-break: break-word;
+        color: #e7e5e4;
+        line-height: 1.4;
+      }
+      .sig-chat-card .sig-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .sig-chat-card .sig-actions button {
+        margin-top: 0;
+        flex: 1;
+        min-width: 6rem;
+      }
+      .sig-chat-card .sig-btn-sign {
+        background: #d97706;
+      }
+      .sig-chat-card .sig-btn-sign:hover {
+        background: #ea580c;
+      }
+      .sig-chat-card .sig-btn-decline {
+        background: transparent;
+        border: 1px solid #4b5563;
+        color: #d1d5db;
+      }
+      .sig-chat-card .sig-btn-decline:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .sig-chat-card.sig-done .sig-actions {
+        display: none;
+      }
+      .sig-chat-card .sig-done-note {
+        margin: 0;
+        font-size: 0.8rem;
+        color: #a8a29e;
+      }
+      .activity-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #6b7280;
+        margin: 0 0 0.25rem;
+      }
+      .meta-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        margin-bottom: 1rem;
+      }
+      @media (max-width: 36rem) {
+        .meta-row {
+          grid-template-columns: 1fr;
+        }
+      }
+      .meta-card {
+        background: #0d0f14;
+        border: 1px solid #2a3040;
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+      }
+      .meta-card .identity-label,
+      .meta-card .peers-head {
+        margin-top: 0;
+      }
+      .tools-tabs {
+        margin-top: 1.25rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+        border-bottom: 1px solid #2a3040;
+        padding-bottom: 0;
+      }
+      .tools-tabs button {
+        margin-top: 0;
+        padding: 0.45rem 0.85rem;
+        border-radius: 6px 6px 0 0;
+        background: #1a1d26;
+        border: 1px solid transparent;
+        border-bottom: none;
+        color: #9ca3af;
+        font-size: 0.82rem;
+        cursor: pointer;
+      }
+      .tools-tabs button:hover {
+        color: #e8e6e3;
+        background: #1e222c;
+      }
+      .tools-tabs button[aria-selected='true'] {
+        color: #f3f4f6;
+        background: #14171f;
+        border-color: #2a3040;
+        border-bottom-color: #14171f;
+        margin-bottom: -1px;
+        position: relative;
+        z-index: 1;
+      }
+      .tab-panel {
+        display: none;
+        margin-top: 0;
+        padding: 1rem 1.1rem;
+        background: #14171f;
+        border: 1px solid #2a3040;
+        border-radius: 0 8px 8px 8px;
+      }
+      .tab-panel.tab-panel--active {
+        display: block;
+      }
+      .tab-panel .hint {
+        margin-top: 0;
+        margin-bottom: 0.75rem;
+      }
+      .tab-panel label:first-of-type {
+        margin-top: 0;
+      }
+      .row {
+        display: flex;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+      }
+      .row input {
+        flex: 1;
+        margin-top: 0;
+      }
+      .row button {
+        margin-top: 0;
+      }
+      .hint {
+        font-size: 0.8rem;
+        color: #6b7280;
+        margin-top: 1rem;
+      }
+      .identity-self .identity-label {
+        display: block;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #6b7280;
+        margin-bottom: 0.25rem;
+      }
+      .identity-self .identity-name {
+        font-weight: 600;
+        font-size: 1.05rem;
+      }
+      .identity-key {
+        display: block;
+        margin-top: 0.35rem;
+        font-size: 0.75rem;
+        color: #a8b0c4;
+        word-break: break-all;
+        line-height: 1.35;
+      }
+      .peers-head {
+        font-size: 0.85rem;
+        color: #9ca3af;
+        margin-bottom: 0.5rem;
+      }
+      .peers-head strong {
+        color: #e8e6e3;
+      }
+      #peer-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      #peer-list li {
+        font-size: 0.88rem;
+        padding: 0.35rem 0;
+        border-bottom: 1px solid #232836;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.35rem 0.75rem;
+      }
+      #peer-list li:last-child {
+        border-bottom: none;
+      }
+      #peer-list .peer-name {
+        font-weight: 500;
+        min-width: 5rem;
+      }
+      #peer-list .peer-key {
+        font-size: 0.78rem;
+        color: #a8b0c4;
+        word-break: break-all;
+      }
+      #peer-list .peer-pending {
+        color: #9ca3af;
+        font-style: italic;
+      }
+      #peer-empty {
+        margin: 0;
+      }
+      #peer-empty[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Physarum Demo</h1>
+    <p class="hint">
+      Open this page in two browsers (or two windows). Enter a display name, join the room, then send messages. Each tab gets a fresh anonymous key pair; Physarum maps peers to those identities over Trystero.
+    </p>
+
+    <div id="join-panel" class="panel">
+      <label for="name">Display name</label>
+      <input id="name" type="text" placeholder="e.g. Alice" autocomplete="off" />
+      <button id="join" type="button">Join room</button>
+      <div id="status"></div>
+    </div>
+
+    <div id="chat-panel" class="panel" hidden>
+      <div class="meta-row">
+        <div class="meta-card identity-self">
+          <span class="identity-label">Your identity</span>
+          <span id="self-name" class="identity-name"></span>
+          <code id="self-key" class="identity-key"></code>
+        </div>
+        <div class="meta-card peers-block">
+          <div class="peers-head">
+            <strong>Peers in room</strong>
+            <span id="peer-presence">· </span>
+          </div>
+          <ul id="peer-list"></ul>
+          <p id="peer-empty" class="hint">No other peers yet. Open another tab or browser to this page.</p>
+        </div>
+      </div>
+
+      <p class="activity-label">Activity</p>
+      <div id="activity-feed" aria-live="polite" aria-relevant="additions"></div>
+
+      <div class="tools-tabs" role="tablist" aria-label="Room tools">
+        <button type="button" role="tab" id="tab-send" aria-selected="true" aria-controls="panel-send">
+          Send message
+        </button>
+        <button type="button" role="tab" id="tab-poll" aria-selected="false" aria-controls="panel-poll">
+          Send response (poll)
+        </button>
+        <button type="button" role="tab" id="tab-sig" aria-selected="false" aria-controls="panel-sig">
+          Get signature
+        </button>
+      </div>
+
+      <div id="panel-send" class="tab-panel tab-panel--active" role="tabpanel" aria-labelledby="tab-send">
+        <p class="hint">Broadcast a room message to everyone connected.</p>
+        <label for="message">Message</label>
+        <div class="row">
+          <input id="message" type="text" placeholder="Type a message…" autocomplete="off" />
+          <button id="send" type="button">Send</button>
+        </div>
+      </div>
+
+      <div id="panel-poll" class="tab-panel" role="tabpanel" aria-labelledby="tab-poll">
+        <p class="hint">
+          <strong>Poll</strong> — ask each peer to pick an option (<code>createPeerResponseAction</code>). Incoming
+          polls appear in Activity above.
+        </p>
+        <label for="poll-question">Poll question</label>
+        <input id="poll-question" type="text" placeholder="e.g. Favorite color?" autocomplete="off" />
+        <label for="poll-options">Options (comma-separated)</label>
+        <input id="poll-options" type="text" placeholder="Red, Green, Blue" autocomplete="off" />
+        <button id="poll-send" type="button">Send poll to peers</button>
+      </div>
+
+      <div id="panel-sig" class="tab-panel" role="tabpanel" aria-labelledby="tab-sig">
+        <p class="hint">
+          Ask peers to sign a string with their keys (<code>createSignatureAction</code>). Peers get a
+          prompt in Activity to accept or decline before signing.
+        </p>
+        <label for="sig-payload">Text for peers to sign</label>
+        <div class="row">
+          <input id="sig-payload" type="text" placeholder="e.g. I agree to the demo terms" autocomplete="off" />
+          <button id="sig-request" type="button">Request signatures</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>
