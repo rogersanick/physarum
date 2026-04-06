@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { ExternalIdentityState, Identity } from './identity_types';
-import { keyValuePersist } from '../storage/zustand_localforage_storage';
+import { keyValuePersist } from '../storage_utils/zustand_localforage_storage';
 
 
 export interface IdPubKeyToTrysteroMap {

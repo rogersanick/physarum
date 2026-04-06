@@ -216,7 +216,7 @@ export class Physarum {
     this.options = options;
     this.appId = options.appId;
     this.identityStore = options.identityStore ?? createExternalIdentityStore(this.appId);
-    this.signatureStore = options.signatureStore ?? createSignatureRequestStore(this.appId);
+    this.signatureStore = options.signatureStore ?? createSignatureRequestStore();
     this.joinImpl = options.joinRoom ?? defaultJoinRoom;
   }
 
@@ -663,7 +663,7 @@ export class Physarum {
       if (context) {
         context.attemptTargets.delete(originIdentity.idPublicKey);
         context.pendingTargets.delete(originIdentity.idPublicKey);
-        this.checkAndMaybeAdvance(resolvedRequestKey, context);
+        this.checkAndMaybeAdvance(context);
       }
     });
 
@@ -762,27 +762,6 @@ export class Physarum {
       };
       this.signatureRequestContexts.set(requestId, context);
 
-      const maybeAdvance = () => {
-        if (context.attemptTargets.size > 0) {
-          return;
-        }
-        if (context.pendingTargets.size === 0) {
-          finalizeRequest();
-          return;
-        }
-        if (context.attempt >= context.maxAttempts) {
-          finalizeRequest();
-          return;
-        }
-        if (context.retryTimerId) {
-          return;
-        }
-        context.retryTimerId = setTimeout(() => {
-          context.retryTimerId = undefined;
-          context.startAttempt(Array.from(context.pendingTargets));
-        }, context.retryDelayMs);
-      };
-
       const startAttempt = (attemptTargets: string[]) => {
         if (attemptTargets.length === 0) {
           finalizeRequest();
@@ -825,7 +804,7 @@ export class Physarum {
             if (timeoutEntry) {
               delete timeoutEntry[target];
             }
-            maybeAdvance();
+            this.checkAndMaybeAdvance(context);
           }, timeoutMs);
           const timeoutEntry = this.signatureTimeoutIds.get(requestId) ?? {};
           timeoutEntry[target] = timeoutId;
@@ -944,10 +923,7 @@ export class Physarum {
     };
   }
 
-  private checkAndMaybeAdvance(
-    requestKey: string,
-    context: SignatureRequestContext
-  ): void {
+  private checkAndMaybeAdvance(context: SignatureRequestContext): void {
     if (context.attemptTargets.size > 0) {
       return;
     }

@@ -14,9 +14,9 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // Must be before `physarum` so `physarum/react` is not treated as a subpath of the file alias.
-      'physarum/react': path.resolve(repoRoot, 'packages/react/src/index.ts'),
-      physarum: path.resolve(repoRoot, 'src/index.ts'),
+      // Longer path first so `@physarum/react` is not treated as a subpath of `@physarum/core`.
+      '@physarum/react': path.resolve(repoRoot, 'packages/react/src/index.ts'),
+      '@physarum/core': path.resolve(repoRoot, 'src/index.ts'),
     },
   },
 });

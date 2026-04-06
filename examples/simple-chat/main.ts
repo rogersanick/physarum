@@ -8,7 +8,7 @@ import {
   type PhysarumRoom,
   type RoomActionContext,
   type SignatureResponsePayload,
-} from 'physarum';
+} from '@physarum/core';
 import { mountGossipGraph } from './gossip_graph_mount';
 
 const APP_ID = 'physarum-simple-chat';

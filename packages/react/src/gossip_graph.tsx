@@ -10,8 +10,8 @@ import {
   type ReactNode,
 } from 'react';
 import { useStore } from 'zustand';
-import type { ExternalIdentityStoreHandle, Identity } from 'physarum';
-import { identityGossipStore, type IdentityGossipRoomState } from 'physarum';
+import type { ExternalIdentityStoreHandle, Identity } from '@physarum/core';
+import { identityGossipStore, type IdentityGossipRoomState } from '@physarum/core';
 
 /** Neutral palette (zinc-like) for SVG styling without app-specific color modules */
 const colors = {

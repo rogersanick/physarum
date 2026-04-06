@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { keyValuePersist } from './storage/zustand_localforage_storage';
 
 export type SignatureResponseStatus = 'ok' | 'error' | 'timeout';
 
@@ -50,14 +49,8 @@ export type SignatureRequestStoreState = {
   ) => Record<string, SignatureRequestRecord<SignatureResponsePayload>> | undefined;
 };
 
-export function createSignatureRequestStore(appId: string) {
-  return create<SignatureRequestStoreState>()(
-    keyValuePersist<SignatureRequestStoreState>({
-      appId,
-      namespace: 'signature_request_store',
-      version: 1,
-      collections: [{ stateKey: 'requests', prefix: 'sigreq' }],
-    })((set, get) => ({
+export function createSignatureRequestStore() {
+  return create<SignatureRequestStoreState>()((set, get) => ({
     requests: {},
     setRequest: (roomActionKey, requestKey, record) =>
       set((state) => ({
@@ -132,6 +125,5 @@ export function createSignatureRequestStore(appId: string) {
     getRequest: (roomActionKey, requestKey) =>
       get().requests[roomActionKey]?.[requestKey],
     getRoomActionRequests: (roomActionKey) => get().requests[roomActionKey],
-  }))
-  );
+  }));
 }

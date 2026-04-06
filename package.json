@@ -1,27 +1,42 @@
 {
-  "name": "physarum",
+  "name": "@physarum/core",
   "version": "0.2.0",
-  "private": true,
+  "private": false,
+  "description": "Peer-to-peer identity, WebRTC rooms (Trystero), and gossip discovery for browser apps.",
+  "license": "MIT",
   "type": "module",
   "workspaces": [
     "packages/*"
   ],
-  "main": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./react": "./packages/react/src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build:all": "npm run build && npm run build -w @physarum/react",
+    "prepublishOnly": "npm run build",
     "check": "tsc -p tsconfig.json --noEmit && tsc -p packages/react/tsconfig.json --noEmit",
     "test": "vitest run",
-    "example:chat": "vite --config examples/simple-chat/vite.config.ts"
+    "example:chat": "vite --config examples/simple-chat/vite.config.ts",
+    "publish:packages": "npm run build:all && npm publish --access public && npm publish -w @physarum/react --access public"
   },
   "dependencies": {
     "localforage": "^1.10.0",
     "nanoid": "^5.1.6",
     "trystero": "^0.23.0",
     "zustand": "^5.0.8"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "devDependencies": {
     "@types/react-dom": "^19.2.3",

@@ -28,4 +28,4 @@ export {
   type IdentityGossipLink,
   type IdentityGossipRoomState,
 } from './gossip_discovery/identity_gossip_store';
-export { keyValuePersist, createLocalForageNamespacedKeyValueStorage } from './storage/zustand_localforage_storage';
+export { keyValuePersist, createLocalForageNamespacedKeyValueStorage } from './storage_utils/zustand_localforage_storage';

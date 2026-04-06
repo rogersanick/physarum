@@ -1,6 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
-import type { ExternalIdentityStoreHandle, Identity } from 'physarum';
-import { GossipGraph } from 'physarum/react';
+import type { ExternalIdentityStoreHandle, Identity } from '@physarum/core';
+import { GossipGraph } from '@physarum/react';
 
 let root: Root | null = null;
 
