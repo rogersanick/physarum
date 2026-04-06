@@ -9,13 +9,9 @@ interface LocalForageLike {
 }
 
 interface NamespacedStorageOptions {
-  /** Same value as Trystero `joinRoom` config `appId` (namespaces LocalForage keys). */
   appId: string;
-  /** Namespace for the storage (default "app"). */
   namespace: string;
-  /** Version number included in namespaced keys (default 1). */
   version: number;
-  /** Delimiter between namespace segments (default ":"). */
   separator?: string;
 }
 
@@ -55,9 +51,6 @@ const buildNamespacedKey = (
   return `${appNamespace}${separator}${namespace}${separator}${versionSegment}${separator}${key}`;
 };
 
-/**
- * Namespaced key/value storage where each key is stored as its own JSON value.
- */
 export const createLocalForageNamespacedKeyValueStorage = (
   options: NamespacedStorageOptions,
   instance: LocalForageLike = localForage

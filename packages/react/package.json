@@ -1,0 +1,24 @@
+{
+  "name": "physarum-react",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "dependencies": {
+    "d3": "^7.9.0",
+    "physarum": "file:../..",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@types/d3": "^7.4.3",
+    "@types/react": "^19.2.7",
+    "react": "^19.2.4",
+    "typescript": "^5.9.3"
+  }
+}

@@ -8,20 +8,19 @@ import {
   type Room,
   type TurnServerConfig,
 } from 'trystero';
-import type { Identity } from './identity_types';
+import type { Identity } from './identity/identity_types';
+import { extractIdentity, recordSender } from './identity/identity_utils';
 import {
-  useExternalIdentityStore,
-  type createExternalIdentityStore,
-} from './external_identity_store';
+  createExternalIdentityStore,
+} from './identity/external_identity_store';
 import {
   generateRandomMessageId,
   MessageDedupStore,
-} from './physarum/message_dedup_store';
+} from './message_dedup_store';
 import {
-  signatureRequestStore,
+  createSignatureRequestStore,
   type SignatureResponsePayload,
-  type createSignatureRequestStore,
-} from './physarum/signature_request_store';
+} from './signature_request_store';
 import {
   buildCombinedResponseRecord,
   buildRoomActionKey,
@@ -30,7 +29,13 @@ import {
   DEFAULT_SIGNATURE_REQUEST_MAX_ATTEMPTS,
   DEFAULT_SIGNATURE_REQUEST_RETRY_DELAY_MS,
   DEFAULT_SIGNATURE_REQUEST_TIMEOUT_MS,
-} from './physarum/helpers';
+} from './helpers';
+import {
+  IDENTITY_GOSSIP_PROTOCOL_TAG,
+  installIdentityGossip,
+  type IdentityGossipHandle,
+  type IdentityGossipProtocol,
+} from './gossip_discovery/identity_gossip_protocol';
 
 export type JsonValue =
   | null
@@ -40,14 +45,13 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-export type { Identity } from './identity_types';
+export type { Identity } from './identity/identity_types';
 export {
   type SignatureResponsePayload,
   type SignatureResponseStatus,
-} from './physarum/signature_request_store';
+} from './signature_request_store';
 
 export enum GlobalMessageType {
-  SYNC_IDENTITY = 'sync_id',
   SEND_RESPONSE_IDENTITY = 'snd_rsv_id',
 }
 
@@ -86,42 +90,59 @@ export type RoomActionContext = {
   relayIdentity: Identity | null;
 };
 
-export function recordSender(
-  params: { identity: Identity },
-  trysteroId: string,
-  addConnection: (identity: Identity, trysteroId: string) => void,
-  currentIdentity: Identity | null
-): void {
-  if (!currentIdentity) {
-    return;
-  }
-  addConnection(params.identity, trysteroId);
-}
+export type PhysarumRoom = Omit<Room, 'makeAction' | 'leave'> & {
+  readonly roomId: string;
+  readonly inner: Room;
+  makeAction: <T extends DataPayload>(actionId: string) => RoomAction<T> | null;
+  leave: () => Promise<void>;
+  refresh: () => void;
+  makePeerResponseAction<
+    T extends DataPayload & { targets: string[] },
+    R extends DataPayload & { target: string },
+  >(
+    actionId: string,
+    responseActionId: string
+  ): {
+    sendRoomAction: (data: T) => void;
+    receiveRoomAction: ModifiedActionReceiver<T>;
+    sendRespondRoomAction: (data: R) => void;
+    receiveResponseRoomAction: (
+      onResponse?: (data: R, context: RoomActionContext) => void
+    ) => void;
+    getResponseRecord: () => Record<string, R | null>;
+  } | null;
+  makePeerSignatureAction<
+    T extends DataPayload &
+      Record<string, unknown> & {
+        targets: string[];
+        payloadToSign: string;
+        initiatorSignature: string;
+        requestKey?: string;
+        sourcePlayer?: string;
+      },
+    R extends DataPayload & SignatureResponsePayload,
+  >(actionId: string): {
+    sendSignatureRequest: (
+      data: T,
+      options?: { timeoutMs?: number }
+    ) => Promise<Record<string, R | null>>;
+    installVerifyFunction: (
+      verify: (
+        data: T,
+        context: RoomActionContext
+      ) => string | void | Promise<string | void>
+    ) => void;
+    getResponseRecord: () => Record<string, R | null>;
+    get waitingOnPeers(): boolean;
+    dispose: () => void;
+  } | null;
+  identityGossip?: IdentityGossipHandle;
+};
+
+export { recordSender };
 
 export const alloc = <T>(n: number, f: (index: number) => T): T[] =>
   Array.from({ length: n }, (_, i) => f(i));
-
-function isIdentity(value: unknown): value is Identity {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-  const candidate = value as Partial<Identity>;
-  return (
-    typeof candidate.idPublicKey === 'string' &&
-    (typeof candidate.name === 'string' || candidate.name === null)
-  );
-}
-
-function extractIdentity(value: unknown): Identity {
-  if (!value || typeof value !== 'object') {
-    throw new Error('Missing handshake identity payload.');
-  }
-  const candidate = (value as { identity?: unknown }).identity;
-  if (!isIdentity(candidate)) {
-    throw new Error('Invalid handshake identity payload.');
-  }
-  return candidate;
-}
 
 export type ExternalIdentityStoreHandle = ReturnType<
   typeof createExternalIdentityStore
@@ -131,15 +152,9 @@ export type SignatureRequestStoreHandle = ReturnType<
 >;
 
 export interface PhysarumOptions {
-  /**
-   * Trystero application id — passed to `joinRoom` as `config.appId` and used to namespace persisted stores.
-   * If you use a non-default id, pass matching stores from `createExternalIdentityStore(appId)` and
-   * `createSignatureRequestStore(appId)` via `identityStore` / `signatureStore`.
-   */
   appId: string;
   turnConfig: TurnServerConfig[];
   getPublicIdentity: () => Identity;
-  /** When null, `recordSender` and join gating behave like the legacy hooks. */
   currentIdentity: Identity | null;
   sign: (payload: string, roomId?: string) => Promise<string>;
   verify: (
@@ -148,24 +163,14 @@ export interface PhysarumOptions {
     publicKey: string,
     roomId?: string
   ) => boolean;
-  /**
-   * Override Trystero join (e.g. nostr vs torrent). Defaults to `joinRoom` from `trystero`.
-   * The config built by Physarum always includes `appId` from this constructor.
-   */
   joinRoom?: JoinRoom<JoinRoomConfig>;
   onError?: (message: string) => void;
-  /** Merged into the config passed to `joinRoom` (relayUrls, password, relayRedundancy, …). */
   joinRoomConfigExtra?: Partial<JoinRoomConfig>;
-  /**
-   * Defaults to the module singleton from `createExternalIdentityStore(DEFAULT_APP_ID)`.
-   * When `appId` is not the default, pass `createExternalIdentityStore(appId)` so keys match Trystero.
-   */
   identityStore?: ExternalIdentityStoreHandle;
-  /**
-   * Defaults to the module singleton from `createSignatureRequestStore(DEFAULT_APP_ID)`.
-   * When `appId` is not the default, pass `createSignatureRequestStore(appId)`.
-   */
   signatureStore?: SignatureRequestStoreHandle;
+  protocols?: {
+    identityGossip?: IdentityGossipProtocol;
+  };
 }
 
 type SignatureRequestContext = {
@@ -180,9 +185,6 @@ type SignatureRequestContext = {
   finalize: () => void;
 };
 
-/**
- * Wraps a Trystero room with identity exchange, deduplicated actions, and signature flows.
- */
 export class Physarum {
   readonly options: PhysarumOptions;
 
@@ -191,15 +193,9 @@ export class Physarum {
   private readonly identityStore: ExternalIdentityStoreHandle;
   private readonly signatureStore: SignatureRequestStoreHandle;
 
-  private readonly rooms = new Map<string, Room>();
-  private readonly pendingRooms = new Map<string, Room>();
+  private readonly rooms = new Map<string, PhysarumRoom>();
   private readonly refreshingRooms = new Set<string>();
   private readonly messageDedup = new MessageDedupStore();
-  /** Trystero keeps only one `onPeerJoin` listener per room; we fan out to these sets. */
-  private readonly peerJoinCallbacks = new Map<
-    string,
-    Set<(peerId: string) => void>
-  >();
 
   private readonly signatureTimeoutIds = new Map<
     string,
@@ -219,8 +215,8 @@ export class Physarum {
   constructor(options: PhysarumOptions) {
     this.options = options;
     this.appId = options.appId;
-    this.identityStore = options.identityStore ?? useExternalIdentityStore;
-    this.signatureStore = options.signatureStore ?? signatureRequestStore;
+    this.identityStore = options.identityStore ?? createExternalIdentityStore(this.appId);
+    this.signatureStore = options.signatureStore ?? createSignatureRequestStore(this.appId);
     this.joinImpl = options.joinRoom ?? defaultJoinRoom;
   }
 
@@ -237,27 +233,12 @@ export class Physarum {
     console.error(message);
   }
 
-  getRoom(roomId: string): Room | undefined {
+  getRoom(roomId: string): PhysarumRoom | undefined {
     return this.rooms.get(roomId);
   }
 
   getIdentityForPeer(trysteroId: string): Identity | null {
     return this.identityStore.getState().getIdentityFromTrysteroId(trysteroId);
-  }
-
-  registerPeerJoinCallback(
-    roomId: string,
-    callback: (peerId: string) => void
-  ): () => void {
-    let set = this.peerJoinCallbacks.get(roomId);
-    if (!set) {
-      set = new Set();
-      this.peerJoinCallbacks.set(roomId, set);
-    }
-    set.add(callback);
-    return () => {
-      set!.delete(callback);
-    };
   }
 
   private recordPeerIdentity(identity: Identity, trysteroId: string): void {
@@ -269,69 +250,38 @@ export class Physarum {
     );
   }
 
-  /**
-   * Broadcast local identity on `SYNC_IDENTITY` to connected peers (use after identity becomes available).
-   */
-  syncIdentityToPeers(): void {
-    if (!this.options.currentIdentity) {
-      return;
-    }
-    const local = this.options.getPublicIdentity();
-    for (const room of this.rooms.values()) {
-      const [sendIdentitySync] = room.makeAction<{ identity: Identity }>(
-        GlobalMessageType.SYNC_IDENTITY
-      );
-      const peerIds = Object.keys(room.getPeers());
-      if (peerIds.length > 0) {
-        void sendIdentitySync({ identity: local }, peerIds);
-      }
-    }
+  private createPhysarumRoom(
+    roomId: string,
+    inner: Room,
+    onPeerLeaveUser: (fn: (peerId: string) => void) => void
+  ): PhysarumRoom {
+    const self = this;
+    return {
+      roomId,
+      inner,
+      makeAction: <T extends DataPayload>(actionId: string) =>
+        self.makeActionForRoom<T>(actionId, roomId, inner),
+      leave: () => self.leaveRoomById(roomId),
+      refresh: () => self.refreshRoomById(roomId),
+      makePeerResponseAction: (actionId, responseActionId) =>
+        self.makePeerResponseActionForRoom(actionId, responseActionId, roomId, inner),
+      makePeerSignatureAction: (actionId) =>
+        self.makePeerSignatureActionForRoom(actionId, roomId, inner),
+      ping: inner.ping.bind(inner),
+      getPeers: inner.getPeers.bind(inner),
+      addStream: inner.addStream.bind(inner),
+      removeStream: inner.removeStream.bind(inner),
+      addTrack: inner.addTrack.bind(inner),
+      removeTrack: inner.removeTrack.bind(inner),
+      replaceTrack: inner.replaceTrack.bind(inner),
+      onPeerJoin: inner.onPeerJoin.bind(inner),
+      onPeerLeave: onPeerLeaveUser,
+      onPeerStream: inner.onPeerStream.bind(inner),
+      onPeerTrack: inner.onPeerTrack.bind(inner),
+    };
   }
 
-  private attachRoom(roomId: string, room: Room): void {
-    room.onPeerJoin((peerId) => {
-      const cbs = this.peerJoinCallbacks.get(roomId);
-      if (!cbs) {
-        return;
-      }
-      for (const cb of cbs) {
-        try {
-          cb(peerId);
-        } catch (err) {
-          console.error('PeerJoin callback failed', err);
-        }
-      }
-    });
-
-    room.onPeerLeave((peerId) => {
-      const identity = this.identityStore
-        .getState()
-        .getIdentityFromTrysteroId(peerId);
-      if (identity) {
-        this.identityStore.getState().deleteConnection(identity);
-      }
-    });
-
-    const [sendIdentitySync, receiveIdentitySync] = room.makeAction<{
-      identity: Identity;
-    }>(GlobalMessageType.SYNC_IDENTITY);
-
-    receiveIdentitySync(({ identity }, trysteroId) => {
-      this.recordPeerIdentity(identity, trysteroId);
-    });
-
-    if (this.options.currentIdentity) {
-      const activePeerIds = Object.keys(room.getPeers());
-      if (activePeerIds.length > 0) {
-        void sendIdentitySync(
-          { identity: this.options.getPublicIdentity() },
-          activePeerIds
-        );
-      }
-    }
-  }
-
-  joinRoom(roomId: string): Room | null {
+  joinRoom(roomId: string): PhysarumRoom | null {
     if (!roomId || !this.options.currentIdentity) {
       return null;
     }
@@ -339,13 +289,12 @@ export class Physarum {
       return null;
     }
 
-    const existingRoom =
-      this.rooms.get(roomId) ?? this.pendingRooms.get(roomId);
+    const existingRoom = this.rooms.get(roomId);
     if (existingRoom) {
       return existingRoom;
     }
 
-    const room = this.joinImpl(this.buildJoinConfig(), roomId, {
+    const inner = this.joinImpl(this.buildJoinConfig(), roomId, {
       onPeerHandshake: async (
         peerId,
         sendHandshake,
@@ -367,37 +316,58 @@ export class Physarum {
       },
     });
 
-    this.pendingRooms.set(roomId, room);
-    queueMicrotask(() => {
-      if (this.pendingRooms.get(roomId) !== room) {
-        return;
+    // Trystero stores a single onPeerLeave listener (assignment, not multicast).
+    // Register once on `inner` and forward app callbacks separately so user code
+    // cannot replace identity cleanup.
+    let userOnPeerLeave: (peerId: string) => void = () => {};
+    inner.onPeerLeave((peerId) => {
+      const identity = this.identityStore
+        .getState()
+        .getIdentityFromTrysteroId(peerId);
+      if (identity) {
+        this.identityStore.getState().deleteConnection(identity);
       }
-      this.pendingRooms.delete(roomId);
-      this.rooms.set(roomId, room);
-      this.attachRoom(roomId, room);
+      userOnPeerLeave(peerId);
     });
+    const room = this.createPhysarumRoom(roomId, inner, (fn) => {
+      userOnPeerLeave = fn;
+    });
+
+    const gossipProtocol = this.options.protocols?.identityGossip;
+    if (gossipProtocol?._tag === IDENTITY_GOSSIP_PROTOCOL_TAG) {
+      const identityGossip = installIdentityGossip({
+        roomId,
+        room,
+        currentIdentity: this.options.currentIdentity,
+        identityStore: this.identityStore,
+        options: gossipProtocol.options,
+      });
+      Object.assign(room, { identityGossip });
+    }
+
+    this.rooms.set(roomId, room);
 
     return room;
   }
 
-  leaveRoom(roomId: string): void {
-    const room = this.rooms.get(roomId) ?? this.pendingRooms.get(roomId);
-    if (!room) {
-      return;
+  private leaveRoomById(roomId: string): Promise<void> {
+    const wrap = this.rooms.get(roomId);
+    if (!wrap) {
+      return Promise.resolve();
     }
-    this.pendingRooms.delete(roomId);
+    wrap.identityGossip?.dispose();
     this.rooms.delete(roomId);
-    room.leave();
-    this.peerJoinCallbacks.delete(roomId);
+    const leavePromise = wrap.inner.leave();
     this.messageDedup.resetRoom(roomId);
+    return leavePromise;
   }
 
-  refreshRoom(roomId: string): void {
+  private refreshRoomById(roomId: string): void {
     if (this.refreshingRooms.has(roomId)) {
       return;
     }
     this.refreshingRooms.add(roomId);
-    this.leaveRoom(roomId);
+    void this.leaveRoomById(roomId);
     setTimeout(() => {
       this.refreshingRooms.delete(roomId);
       this.joinRoom(roomId);
@@ -406,9 +376,8 @@ export class Physarum {
 
   dispose(): void {
     for (const roomId of [...this.rooms.keys()]) {
-      this.leaveRoom(roomId);
+      void this.leaveRoomById(roomId);
     }
-    this.pendingRooms.clear();
     this.refreshingRooms.clear();
     this.messageDedup.resetAll();
 
@@ -420,20 +389,17 @@ export class Physarum {
     this.signatureRequestContexts.clear();
   }
 
-  createRoomAction<T extends DataPayload>(
+  private makeActionForRoom<T extends DataPayload>(
     actionId: string,
-    roomId: string
+    roomId: string,
+    innerRoom: Room
   ): RoomAction<T> | null {
-    const room = this.rooms.get(roomId);
-    if (!room) {
-      return null;
-    }
-
     const [sendAction, receiveAction, actionProgress] =
-      room.makeAction<EnhancedDataPayload<T>>(actionId);
-    const [sendResponseIdentity, receiveResponseIdentity] = room.makeAction<{
-      identity: Identity;
-    }>(GlobalMessageType.SEND_RESPONSE_IDENTITY);
+      innerRoom.makeAction<EnhancedDataPayload<T>>(actionId);
+    const [sendResponseIdentity, receiveResponseIdentity] =
+      innerRoom.makeAction<{
+        identity: Identity;
+      }>(GlobalMessageType.SEND_RESPONSE_IDENTITY);
 
     receiveResponseIdentity(({ identity }, trysteroId) => {
       recordSender(
@@ -521,13 +487,14 @@ export class Physarum {
     return [proxySendAction, proxyReceiveAction, actionProgress];
   }
 
-  createPeerResponseAction<
+  private makePeerResponseActionForRoom<
     T extends DataPayload & { targets: string[] },
     R extends DataPayload & { target: string },
   >(
     actionId: string,
     responseActionId: string,
-    roomId: string
+    roomId: string,
+    innerRoom: Room
   ): {
     sendRoomAction: (data: T) => void;
     receiveRoomAction: ModifiedActionReceiver<T>;
@@ -537,8 +504,12 @@ export class Physarum {
     ) => void;
     getResponseRecord: () => Record<string, R | null>;
   } | null {
-    const roomSend = this.createRoomAction<T>(actionId, roomId);
-    const roomRespond = this.createRoomAction<R>(responseActionId, roomId);
+    const roomSend = this.makeActionForRoom<T>(actionId, roomId, innerRoom);
+    const roomRespond = this.makeActionForRoom<R>(
+      responseActionId,
+      roomId,
+      innerRoom
+    );
     if (!roomSend || !roomRespond) {
       return null;
     }
@@ -594,7 +565,7 @@ export class Physarum {
     };
   }
 
-  createSignatureAction<
+  private makePeerSignatureActionForRoom<
     T extends DataPayload &
       Record<string, unknown> & {
         targets: string[];
@@ -606,7 +577,8 @@ export class Physarum {
     R extends DataPayload & SignatureResponsePayload,
   >(
     actionId: string,
-    roomId: string
+    roomId: string,
+    innerRoom: Room
   ): {
     sendSignatureRequest: (
       data: T,
@@ -623,10 +595,11 @@ export class Physarum {
     dispose: () => void;
   } | null {
     const responseActionId = `${actionId}R`;
-    const peer = this.createPeerResponseAction<T, R>(
+    const peer = this.makePeerResponseActionForRoom<T, R>(
       actionId,
       responseActionId,
-      roomId
+      roomId,
+      innerRoom
     );
     if (!peer) {
       return null;

@@ -29,7 +29,6 @@ function pruneExpiredMessages(
   return changed ? { messages: pruned, changed } : { messages, changed: false };
 }
 
-/** In-memory per-room message id deduplication (short TTL). */
 export class MessageDedupStore {
   private readonly rooms = new Map<string, Map<string, MessageRecord>>();
 

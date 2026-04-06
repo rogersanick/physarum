@@ -1,15 +1,18 @@
 import { Wallet, verifyMessage } from 'ethers';
 import { defaultRelayUrls, joinRoom } from 'trystero';
 import {
-  DEFAULT_APP_ID,
+  createExternalIdentityStore,
+  identityGossip,
   Physarum,
   type Identity,
+  type PhysarumRoom,
   type RoomActionContext,
   type SignatureResponsePayload,
-  useExternalIdentityStore,
 } from 'physarum';
+import { mountGossipGraph } from './gossip_graph_mount';
 
-/** Fixed room so every visitor of this demo shares one logical room. */
+const APP_ID = 'physarum-simple-chat';
+
 const ROOM_ID = 'physarum-simple-chat-demo';
 const CHAT_ACTION = 'simple_chat_v1';
 const POLL_ACTION = 'simple_chat_poll_v1';
@@ -79,7 +82,6 @@ function appendPollSentCard(question: string, options: string[]): void {
   scrollActivity();
 }
 
-/** Incoming poll with radios + submit; disables after vote. */
 function appendIncomingPollCard(
   fromLabel: string,
   question: string,
@@ -145,7 +147,6 @@ function appendIncomingPollCard(
   scrollActivity();
 }
 
-/** Ask the user to accept or decline signing; shown in Activity (requestee flow). */
 function promptSignatureInActivity(
   requestorLabel: string,
   payloadToSign: string
@@ -247,19 +248,14 @@ function setStatus(text: string): void {
   el('status').textContent = text;
 }
 
-/** Other peers: Trystero id + resolved identity (null until handshake completes). */
 function listRoomPeers(
-  physarum: Physarum,
-  selfKey: string
+  room: PhysarumRoom,
+  selfKey: string,
+  physarum: Physarum
 ): { trysteroId: string; identity: Identity | null }[] {
-  const room = physarum.getRoom(ROOM_ID);
-  if (!room) {
-    return [];
-  }
-  const store = useExternalIdentityStore.getState();
   const out: { trysteroId: string; identity: Identity | null }[] = [];
   for (const trysteroId of Object.keys(room.getPeers())) {
-    const id = store.getIdentityFromTrysteroId(trysteroId);
+    const id = physarum.getIdentityForPeer(trysteroId);
     if (id?.idPublicKey === selfKey) {
       continue;
     }
@@ -268,15 +264,20 @@ function listRoomPeers(
   return out;
 }
 
-function refreshRoomPresence(physarum: Physarum, identity: Identity): void {
-  const room = physarum.getRoom(ROOM_ID);
+function refreshRoomPresence(
+  room: PhysarumRoom | undefined,
+  identity: Identity,
+  physarum: Physarum
+): void {
   const trysteroPeerCount = room ? Object.keys(room.getPeers()).length : 0;
   setStatus(`Connected · peers in room: ${trysteroPeerCount}`);
 
   el('self-name').textContent = identity.name ?? '(no name)';
   el('self-key').textContent = identity.idPublicKey;
 
-  const peers = listRoomPeers(physarum, identity.idPublicKey);
+  const peers = room
+    ? listRoomPeers(room, identity.idPublicKey, physarum)
+    : [];
   const peerList = el('peer-list');
   const peerEmpty = el('peer-empty');
   const peerPresence = el('peer-presence');
@@ -309,10 +310,13 @@ function refreshRoomPresence(physarum: Physarum, identity: Identity): void {
   }
 }
 
-/** Public keys of peers with resolved identity (needed for poll/signature targets). */
-function peerPublicKeys(physarum: Physarum, selfKey: string): string[] {
+function peerPublicKeys(
+  room: PhysarumRoom,
+  selfKey: string,
+  physarum: Physarum
+): string[] {
   const keys: string[] = [];
-  for (const p of listRoomPeers(physarum, selfKey)) {
+  for (const p of listRoomPeers(room, selfKey, physarum)) {
     if (p.identity) {
       keys.push(p.identity.idPublicKey);
     }
@@ -324,13 +328,23 @@ function shortAddr(key: string): string {
   return `${key.slice(0, 6)}…${key.slice(-4)}`;
 }
 
-function peerLabelForKey(publicKey: string): string {
-  const id =
-    useExternalIdentityStore.getState().getIdentityFromIdPublicKey(publicKey);
-  return id?.name ?? shortAddr(publicKey);
+function peerLabelForKey(
+  publicKey: string,
+  room: PhysarumRoom,
+  physarum: Physarum
+): string {
+  for (const trysteroId of Object.keys(room.getPeers())) {
+    const id = physarum.getIdentityForPeer(trysteroId);
+    if (id?.idPublicKey === publicKey) {
+      return id.name ?? shortAddr(publicKey);
+    }
+  }
+  return shortAddr(publicKey);
 }
 
-async function main(): Promise<void> {
+const identityStore = createExternalIdentityStore(APP_ID);
+
+function main(): void {
   const joinBtn = el<HTMLButtonElement>('join');
   const nameInput = el<HTMLInputElement>('name');
 
@@ -346,14 +360,13 @@ async function main(): Promise<void> {
     };
 
     const physarum = new Physarum({
-      appId: DEFAULT_APP_ID,
+      appId: APP_ID,
       turnConfig: [],
       joinRoom,
-      joinRoomConfigExtra: {
-        relayUrls: defaultRelayUrls.slice(0, 12),
-      },
       getPublicIdentity: () => identity,
       currentIdentity: identity,
+      identityStore,
+      protocols: { identityGossip: identityGossip() },
       sign: (payload) => wallet.signMessage(payload),
       verify: (signature, payload, publicKey) => {
         try {
@@ -365,22 +378,14 @@ async function main(): Promise<void> {
       },
     });
 
-    physarum.joinRoom(ROOM_ID);
-    await new Promise<void>((resolve) => queueMicrotask(() => resolve()));
-
-    const room = physarum.getRoom(ROOM_ID);
+    const room = physarum.joinRoom(ROOM_ID);
     if (!room) {
       setStatus('Failed to attach room.');
       joinBtn.disabled = false;
       return;
     }
 
-    physarum.syncIdentityToPeers();
-
-    const action = physarum.createRoomAction<{ text: string }>(
-      CHAT_ACTION,
-      ROOM_ID
-    );
+    const action = room.makeAction<{ text: string }>(CHAT_ACTION);
     if (!action) {
       setStatus('Could not create chat action.');
       joinBtn.disabled = false;
@@ -394,10 +399,9 @@ async function main(): Promise<void> {
       appendLine(`${who}: ${data.text}`);
     });
 
-    const poll = physarum.createPeerResponseAction<PollRequest, PollVote>(
+    const poll = room.makePeerResponseAction<PollRequest, PollVote>(
       POLL_ACTION,
-      POLL_RESPONSE_ACTION,
-      ROOM_ID
+      POLL_RESPONSE_ACTION
     );
     if (!poll) {
       setStatus('Could not create poll actions.');
@@ -441,10 +445,10 @@ async function main(): Promise<void> {
       appendLine(`[poll] ${who} voted: ${label}`);
     });
 
-    const sig = physarum.createSignatureAction<
+    const sig = room.makePeerSignatureAction<
       SignatureRequestPayload,
       SignatureResponsePayload
-    >(SIGNATURE_ACTION, ROOM_ID);
+    >(SIGNATURE_ACTION);
     if (!sig) {
       setStatus('Could not create signature action.');
       joinBtn.disabled = false;
@@ -469,15 +473,27 @@ async function main(): Promise<void> {
       }
     );
 
-    physarum.registerPeerJoinCallback(ROOM_ID, () =>
-      refreshRoomPresence(physarum, identity)
+    room.onPeerJoin(() =>
+      refreshRoomPresence(room, identity, physarum)
     );
-    room.onPeerLeave(() => refreshRoomPresence(physarum, identity));
-    refreshRoomPresence(physarum, identity);
-    setInterval(() => refreshRoomPresence(physarum, identity), 2000);
+    room.onPeerLeave(() =>
+      refreshRoomPresence(room, identity, physarum)
+    );
+    refreshRoomPresence(room, identity, physarum);
+    setInterval(
+      () => refreshRoomPresence(room, identity, physarum),
+      2000
+    );
 
     el('join-panel').hidden = true;
     el('chat-panel').hidden = false;
+    el('gossip-panel').hidden = false;
+
+    mountGossipGraph(el('gossip-graph-root'), {
+      roomId: ROOM_ID,
+      identityStore,
+      currentIdentity: identity,
+    });
 
     appendLine('Connected. Say hi!');
 
@@ -518,7 +534,11 @@ async function main(): Promise<void> {
         appendLine('[poll] Need at least one option.');
         return;
       }
-      const targets = peerPublicKeys(physarum, identity.idPublicKey);
+      const targets = peerPublicKeys(
+        room,
+        identity.idPublicKey,
+        physarum
+      );
       if (targets.length === 0) {
         appendLine('[poll] No other peers in the room yet.');
         return;
@@ -537,7 +557,11 @@ async function main(): Promise<void> {
         appendLine('[sig] Enter text to sign.');
         return;
       }
-      const targets = peerPublicKeys(physarum, identity.idPublicKey);
+      const targets = peerPublicKeys(
+        room,
+        identity.idPublicKey,
+        physarum
+      );
       if (targets.length === 0) {
         appendLine('[sig] No other peers in the room yet.');
         return;
@@ -562,7 +586,7 @@ async function main(): Promise<void> {
             continue;
           }
           if (resp.status === 'ok' && resp.signature) {
-            const who = peerLabelForKey(targetKey);
+            const who = peerLabelForKey(targetKey, room, physarum);
             appendLine(
               `[sig] ${who} signed your request (${shortAddr(targetKey)}).`
             );

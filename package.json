@@ -3,13 +3,17 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "main": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./react": "./packages/react/src/index.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "check": "tsc -p tsconfig.json --noEmit",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p packages/react/tsconfig.json --noEmit",
     "test": "vitest run",
     "example:chat": "vite --config examples/simple-chat/vite.config.ts"
   },
@@ -20,11 +24,14 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
-    "vite": "^6.3.5",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^4.3.4",
     "ethers": "^6.16.0",
     "fake-indexeddb": "^6.2.5",
     "react": "^19.2.4",
+    "react-dom": "^19.2.4",
     "typescript": "^5.9.3",
+    "vite": "^6.3.5",
     "vitest": "^3.2.4"
   }
 }

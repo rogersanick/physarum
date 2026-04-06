@@ -1,6 +1,5 @@
 import { create } from 'zustand';
-import { DEFAULT_APP_ID } from '../app_id';
-import { keyValuePersist } from '../zustand_localforage_storage';
+import { keyValuePersist } from './storage/zustand_localforage_storage';
 
 export type SignatureResponseStatus = 'ok' | 'error' | 'timeout';
 
@@ -51,7 +50,6 @@ export type SignatureRequestStoreState = {
   ) => Record<string, SignatureRequestRecord<SignatureResponsePayload>> | undefined;
 };
 
-/** `appId` must match Trystero `joinRoom` config `appId` and `Physarum` when used together. */
 export function createSignatureRequestStore(appId: string) {
   return create<SignatureRequestStoreState>()(
     keyValuePersist<SignatureRequestStoreState>({
@@ -137,6 +135,3 @@ export function createSignatureRequestStore(appId: string) {
   }))
   );
 }
-
-export const signatureRequestStore =
-  createSignatureRequestStore(DEFAULT_APP_ID);

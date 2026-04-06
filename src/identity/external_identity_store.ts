@@ -1,26 +1,7 @@
 import { create } from 'zustand';
-import { DEFAULT_APP_ID } from './app_id';
-import { keyValuePersist } from './zustand_localforage_storage';
+import { ExternalIdentityState, Identity } from './identity_types';
+import { keyValuePersist } from '../storage/zustand_localforage_storage';
 
-/** Types **/
-// Extend Identity type with a provider and allow a null name for Privy identities.
-export type Identity = {
-  idPublicKey: string;
-  name: string | null;
-};
-
-// PrivateIdentity includes a private key (if available) and a lastOccupiedDate.
-export type PrivateIdentity = {
-  idPrivateKey: string | null;
-  lastOccupiedDate?: Date;
-} & Identity;
-
-
-interface ExternalIdentityState {
-  identityByPublicKey: Record<string, Identity>;
-  idToTrystero: Record<string, string>;
-  trysteroToId: Record<string, string>;
-}
 
 export interface IdPubKeyToTrysteroMap {
   getAllIdentities: () => Identity[];
@@ -37,7 +18,6 @@ export interface IdPubKeyToTrysteroMap {
 export type ExternalIdentityStore = ExternalIdentityState &
   IdPubKeyToTrysteroMap;
 
-/** Zustand store for identity ↔ Trystero id; `appId` must match Trystero `joinRoom` config `appId` and `Physarum` when used together. */
 export function createExternalIdentityStore(appId: string) {
   return create<ExternalIdentityStore>()(
     keyValuePersist<ExternalIdentityStore>({
@@ -110,6 +90,3 @@ export function createExternalIdentityStore(appId: string) {
   }))
   );
 }
-
-export const useExternalIdentityStore =
-  createExternalIdentityStore(DEFAULT_APP_ID);

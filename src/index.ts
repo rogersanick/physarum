@@ -1,11 +1,31 @@
-export { DEFAULT_APP_ID } from './app_id';
-export type { Identity } from './identity_types';
+export type { Identity } from './identity/identity_types';
 export {
   createExternalIdentityStore,
-  useExternalIdentityStore,
   type ExternalIdentityStore,
   type IdPubKeyToTrysteroMap,
-} from './external_identity_store';
-/** Physarum module: {@link Physarum}, room actions, stores, helpers. */
+} from './identity/external_identity_store';
 export * from './physarum';
-export { keyValuePersist, createLocalForageNamespacedKeyValueStorage } from './zustand_localforage_storage';
+export {
+  identityGossip,
+  installIdentityGossip,
+  IDENTITY_GOSSIP_PROTOCOL_TAG,
+  type IdentityGossipProtocol,
+  type IdentityGossipProtocolOptions,
+  type IdentityGossipProtocolRoom,
+  type IdentityGossipInstallContext,
+  type IdentityGossipHandle,
+  type IdentityGossipGraph,
+  type KnownPeersPayload,
+} from './gossip_discovery/identity_gossip_protocol';
+export {
+  identityGossipStore,
+  getIdentityGossipRoomSnapshot,
+  getIdentityGossipSelfId,
+  subscribeIdentityGossipRoom,
+  selectAliveStatus,
+  selectLinks,
+  useGossipStoreAll,
+  type IdentityGossipLink,
+  type IdentityGossipRoomState,
+} from './gossip_discovery/identity_gossip_store';
+export { keyValuePersist, createLocalForageNamespacedKeyValueStorage } from './storage/zustand_localforage_storage';
